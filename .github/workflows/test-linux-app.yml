@@ -1,0 +1,41 @@
+name: Test Linux app build
+
+# Test only, never for a pull request: the Linux part of release.yml (same runner, packages, Node, Rust and
+# tauri build) without the updater signing, which needs the project's private key.
+on:
+  push:
+    branches: ['test/**']
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev \
+            libxdo-dev libssl-dev patchelf file \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - name: Build the AppImage and deb as release-app.mjs does, without the updater signing
+        run: node tools/build-app.mjs -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      - name: Rust unit tests
+        working-directory: src-tauri
+        run: cargo test --lib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-app
+          path: |
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
+          retention-days: 7
